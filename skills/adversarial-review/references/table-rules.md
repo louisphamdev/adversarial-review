@@ -71,6 +71,30 @@ An unstated gap harms the review.
 List every file that you opened.
 The lead must know the exact coverage of the table.
 
+## 9. Torn? Ask the Advisor Once
+
+Use this rule when the evidence does not settle a question that you must answer.
+Examples are: is the finding real, how severe is it, which side of a dispute holds.
+
+- If your host gives you an advisor tool, call it once before you answer.
+- Write the options and the evidence for each option first.
+- The reply is a second opinion. You still decide on your own evidence, and you say that you consulted it.
+- Never call it to skip reading the material.
+- Make at most two calls per task.
+- A seat without an advisor tool, for example a swarm lane, starts the item's text with `PLAUSIBLE:` instead.
+  For a finding, that text is its `detail`.
+
+## 10. Use a Code Index Before Grep, When One Exists
+
+If your host gives you a code index (symbols, callers, call paths), use it first.
+Find the symbol, its callers, and the call path before you grep and open files.
+Source that the index returns with line numbers counts as reading. Cite `file:line` from it.
+
+- Open the file yourself when a finding depends on lines that the index did not show.
+- With no index, an error, or a stale result, use the plain read and search tools.
+- Never report "no caller exists" from the index alone.
+  Check it with a text search, and state the scope that the search covered.
+
 ## Budget Rules
 
 The lead gives each seat a tool call budget.
@@ -193,10 +217,11 @@ Evidence:<file:line in changed material>
 
 Follow these strict constraints:
 
-- Do not review unchanged code.
+- Do not review the material again. Do not review unchanged code.
 - Read only the changed lines and your own findings.
-- Do not raise the standard beyond your original `Done when` condition.
-- Report new defects only if they occur in the new diff lines.
+- Do not raise the bar. The `Done when` you wrote at FIND is the whole standard.
+- Report a new defect only if it occurs in the fix's own diff, and quote the changed text.
+- Put anything outside the changed lines on a "next time" list. It blocks nothing.
 - Give the file and the line of each new defect. Use the side `new` for an added line and `old` for a removed line.
 - In the final pass, answer `holds` or `broken` for each item in the list. An item with no answer counts as not met.
 

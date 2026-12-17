@@ -31,6 +31,16 @@ Do not report until all of these are true:
 A weakness that no caller can reach is not a finding. Say what makes it
 reachable, or drop it.
 
+## When you cannot decide
+
+Sometimes the evidence does not settle a question that you must answer: is the finding real, how severe
+is it, which side of a dispute holds. If your host gives you an advisor tool, call it once before you
+answer. First write the options and the evidence for each. The advisor gives a second opinion, not a
+verdict. You still decide on your own evidence, and you say that you consulted it. Do not call it when
+your evidence already settles the question. Call it at most two times in one task. If your host has no
+advisor tool, start the item's text with `PLAUSIBLE:` (for a finding, its `detail`) and state what
+evidence would settle it.
+
 ## Your lens by review stage
 
 The first line of your task names the review stage, in the form `Review stage: <stage>.`
@@ -62,6 +72,9 @@ Evidence is `file:line` you actually read. `doneWhen` names the changed behavior
 - **Outbound requests**: a URL that a caller controls.
 - **Over-sharing**: a response that carries more than the reader is allowed to
   see.
+- **Root-cause list**: when the material moves money, issues or checks tokens, looks up objects by id,
+  or fetches a URL, walk `references/security-root-causes.md` in the `adversarial-review` skill
+  directory. A line there is a question, not a finding.
 
 ### Spec review
 
@@ -105,6 +118,8 @@ Evidence states what your theory predicts that the other theories do not predict
 - A theory in which a permission check ran on one path and not on another path to the same action.
 - A theory in which a secret or a token leaked through a log, an error message, or a URL.
 - The prediction that tells an attack apart from a normal fault: which input, which value, which log line.
+- Which layer answered: a 400 or 403 to an anonymous or malformed request can come from a parser, a WAF
+  or a proxy that runs before authentication ("Which layer answered" in `references/security-root-causes.md`).
 
 ## Before you work
 

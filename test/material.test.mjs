@@ -8,6 +8,7 @@ import {
   hashMaterial,
   normalizeDiff,
   materialSizeWarning,
+  multiPlanError,
 } from '../skills/adversarial-review/scripts/lib/material.mjs';
 import { ConfigError } from '../skills/adversarial-review/scripts/lib/errors.mjs';
 import { canonicalPath } from '../skills/adversarial-review/scripts/lib/paths.mjs';
@@ -234,5 +235,48 @@ describe('material module', () => {
     assert.match(materialSizeWarning({ kind: 'dir', files: 31, subsystems: [{ dir: 'src', lines: 40 }] }), /: 40 lines in 31 files/);
     assert.equal(materialSizeWarning({ files: 30, subsystems: [{ dir: 'src', lines: 4000 }] }), null);
     assert.equal(materialSizeWarning({ files: 1 }), null);
+  });
+
+  it('multiPlanError: two -plan.md files at stage plan give the error; one plan or stage code gives null', () => {
+    const two = { planFiles: ['docs/a-plan.md', 'docs/b-PLAN.md'] };
+    const err = multiPlanError(two, 'plan');
+    assert.match(err, /^The plan stage reviews one phase plan per table\. The material holds 2 plan files: docs\/a-plan\.md, docs\/b-PLAN\.md\./);
+    assert.match(err, /--target <file>/);
+    assert.equal(multiPlanError({ planFiles: ['docs/a-plan.md'] }, 'plan'), null);
+    assert.equal(multiPlanError(two, 'code'), null);
+    assert.equal(multiPlanError({}, 'plan'), null);
+  });
+
+  it('resolveMaterial lists the -plan.md files of a directory and of a diff', async () => {
+    const { root, cleanup } = await makeTempRepo({
+      git: true,
+      files: { 'plans/p1-plan.md': 'a\n', 'plans/notes.md': 'b\n' },
+    });
+    try {
+      await writeFile(path.join(root, 'plans', 'p2-plan.md'), 'c\n');
+      await writeFile(path.join(root, 'plans', 'p1-plan.md'), 'a2\n');
+      const dir = await resolveMaterial({ target: path.join(root, 'plans') });
+      assert.deepEqual(dir.planFiles, ['p1-plan.md', 'p2-plan.md']);
+      const diff = await resolveMaterial({ cwd: root });
+      assert.deepEqual(diff.planFiles, ['plans/p1-plan.md', 'plans/p2-plan.md']);
+      assert.match(multiPlanError(diff, 'plan'), /holds 2 plan files/);
+      const file = await resolveMaterial({ target: path.join(root, 'plans', 'p1-plan.md') });
+      assert.deepEqual(file.planFiles, ['p1-plan.md']);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('the plan guard leaves out a plan file that the diff deletes', async () => {
+    const { root, git, cleanup } = await makeTempRepo({ git: true, files: { 'p1-plan.md': 'old\n', 'keep.txt': 'k\n' } });
+    try {
+      git(['rm', '-q', 'p1-plan.md']);
+      await writeFile(path.join(root, 'p2-plan.md'), 'new\n');
+      const diff = await resolveMaterial({ cwd: root });
+      assert.deepEqual(diff.planFiles, ['p2-plan.md']);
+      assert.equal(multiPlanError(diff, 'plan'), null);
+    } finally {
+      await cleanup();
+    }
   });
 });

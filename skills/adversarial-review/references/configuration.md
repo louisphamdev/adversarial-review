@@ -270,6 +270,24 @@ Settable by: user config.
 The Jev probability at which a settled closing item goes back to review after a plan change.
 Jev can add an item to the review list. Jev cannot remove an item from it.
 
+#### sift.provider
+
+Default: `"auto"`
+Settable by: user config.
+Allowed values: `"auto"`, `"opencode-go"`, `"legacy"`.
+Picks the Jev route.
+Any other value gives a warning, and `"auto"` is used.
+
+- `"auto"`: if `JEV_OPENCODE_KEY` is set and not empty, the sift and the router use the OpenCode Go route.
+  The endpoint is `https://opencode.ai/inference/go/v1/systemone`. The model is `jev-1.14`.
+  If you set `sift.url` or `sift.model` to a non-default value, your value wins and the legacy route is used.
+- `"opencode-go"`: always use the OpenCode Go endpoint. The key comes from `JEV_OPENCODE_KEY`. Without that key, the sift is skipped.
+- `"legacy"`: always use `sift.url`, `sift.model` and the key from `sift.apiKeyEnv` or `sift.keyFile`, even when `JEV_OPENCODE_KEY` is set.
+
+The Go route takes the model name without a provider prefix.
+A name with a prefix gets HTTP 400 there.
+`adversarial-review doctor` shows the route and the endpoint, never the key.
+
 ### catalog
 
 Settable by: user config.
@@ -298,6 +316,29 @@ Default: `3`
 Settable by: user config, `--max-rounds` flag.
 The number of counted patch-review rounds for one run.
 After the last round, patch-review prints the open items and stops with exit code 1.
+A project config cannot set this key.
+
+### review
+
+Settable by: user config.
+Settings for the circuit breaker of one run.
+
+#### review.maxMinutes
+
+Default: `90`
+Settable by: user config.
+The time cap of one `run`, in minutes, counted from the run start.
+A resumed run keeps the start time of its first attempt.
+A pause at `--until find` does not count: the clock goes on from the time that the run used before the pause.
+The engine compares the elapsed time with the cap before each stage that it starts: FIND, TABLE, DISPUTE, LAST CALL and RULING.
+Past the cap, the engine does not start the sift.
+At the cap, the run stops before the next stage and never starts it.
+The verdict is `BLOCK` with exit code 1, and `result.json` holds `stopped: "time cap"`.
+The findings so far go to `candidates`, because no judge ruled on them.
+A stopped run is final: `--resume` prints its result. Start a new run to continue.
+`patch-review` and `verify` have no time cap.
+`0` turns the cap off.
+A value that is not a number of 0 or more gives a warning, and the engine uses `90`.
 A project config cannot set this key.
 
 ## Project Config Keys

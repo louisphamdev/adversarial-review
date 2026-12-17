@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   FINDINGS,
   TABLE,
@@ -20,6 +21,34 @@ import { ENGINE_VERSION } from './version.mjs';
 
 export { normalizeId };
 
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+// A judge favours findings by their place in the list, so RULING reads them in a seeded shuffle.
+// With no seed, the seed comes from the finding ids, so a resumed run gives the same order.
+export function judgeOrderOf(findings = [], seed = null) {
+  const ids = findings.map((f) => String(f.id));
+  const usedSeed =
+    (typeof seed === 'string' && seed !== '') || (typeof seed === 'number' && Number.isFinite(seed))
+      ? String(seed)
+      : sha256([...ids].sort().join('\n'));
+  const keyed = findings.map((f) => ({ f, key: sha256(`${usedSeed}:${f.id}`) }));
+  keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const ordered = keyed.map((k) => k.f);
+  return { seed: usedSeed, ids: ordered.map((f) => String(f.id)), findings: ordered };
+}
+
+// The circuit breaker: the minutes since the run started, measured against review.maxMinutes.
+// 0 disables the cap. The start comes from the request, so a resumed run keeps its first start.
+function timeCapOf({ maxMinutes, startedAt, now }) {
+  const cap = typeof maxMinutes === 'number' && Number.isFinite(maxMinutes) && maxMinutes > 0 ? maxMinutes : 0;
+  return (nextStage) => {
+    if (cap === 0) return null;
+    const elapsedMs = now() - startedAt;
+    if (elapsedMs < cap * 60000) return null;
+    return { nextStage, elapsedMinutes: Math.floor(elapsedMs / 6000) / 10, maxMinutes: cap };
+  };
+}
+
 // Relayed adversarial review table runner across all stages.
 export async function runTable({
   request = {},
@@ -33,7 +62,12 @@ export async function runTable({
   loadSeatCheckpoint,
   onSeatDone,
   sift,
+  maxMinutes = 0,
+  now = Date.now,
 }) {
+  const runStart = now();
+  const startedAt = Number.isFinite(request.startedAt) ? request.startedAt : runStart;
+  const overCap = timeCapOf({ maxMinutes, startedAt, now });
   const allSeatsMap = loadSeats();
   const resolvedSeats = seats.map((s) => {
     if (typeof s === 'string') return allSeatsMap.get(s) || { key: s, body: '', lens: '' };
@@ -53,6 +87,28 @@ export async function runTable({
     deadSeats.push({ seat: seatKey, stage: stageName });
   };
 
+  // At the cap the table stops before the next stage. The findings so far are candidates: no
+  // judge has ruled on them, so they never count as a result.
+  const stoppedResult = (cap, parts) => ({
+    findings: parts.findings,
+    lastCall: parts.lastCall || [],
+    disputes: parts.disputes || [],
+    seams: parts.seams || [],
+    fixRisks: parts.fixRisks || [],
+    ruling: null,
+    gaps: { noSeat, deadSeats, notRead },
+    gateVerdict: 'BLOCK',
+    exitCode: 1,
+    stopped: 'time cap',
+    nextStage: cap.nextStage,
+    elapsedMinutes: cap.elapsedMinutes,
+    maxMinutes: cap.maxMinutes,
+    candidates: parts.findings,
+    blockingCount: 0,
+    sift: parts.sift ?? null,
+    unknownSources: 0,
+  });
+
   // STAGE 1: FIND
   let allFindings = [];
   let notRead = [];
@@ -71,6 +127,8 @@ export async function runTable({
       }
     }
   } else {
+    const findCap = overCap('FIND');
+    if (findCap) return stoppedResult(findCap, { findings: [] });
     // Each seat is its own promise, so its result is checkpointed and announced as it returns.
     const findResults = await Promise.all(
       resolvedSeats.map(async (seat) => {
@@ -188,6 +246,8 @@ export async function runTable({
         }
       }
     } else {
+      const cap = overCap('TABLE');
+      if (cap) return stoppedResult(cap, { findings: allFindings });
       const tableResults = await Promise.all(
         resolvedSeats.map(async (seat) => {
           const prompt = buildPrompt('TABLE', {
@@ -264,6 +324,8 @@ export async function runTable({
         }
       }
     } else {
+      const cap = overCap('DISPUTE');
+      if (cap) return stoppedResult(cap, { findings: allFindings, seams, fixRisks });
       const contestedMap = new Map();
       for (const d of disputes) {
         if (!contestedMap.has(d.id)) {
@@ -341,7 +403,8 @@ export async function runTable({
     siftResult = sift.loaded;
   } else if (allFindings.length === 0) {
     siftResult = { status: 'skipped', reason: 'no-findings', rows: [], readingOrder: [] };
-  } else if (sift && typeof sift.start === 'function') {
+  } else if (sift && typeof sift.start === 'function' && !overCap('LASTCALL')) {
+    // Past the cap the run stops before RULING, so a sift would only spend paid calls.
     siftPromise = Promise.resolve()
       .then(() => sift.start(allFindings, { rebuttals }))
       .catch(() => ({ status: 'skipped', reason: 'failed', rows: [], readingOrder: [] }));
@@ -366,6 +429,8 @@ export async function runTable({
         }
       }
     } else {
+      const cap = overCap('LASTCALL');
+      if (cap) return stoppedResult(cap, { findings: allFindings, disputes: rebuttals, seams, fixRisks });
       const lastCallResults = await Promise.all(
         resolvedSeats.map(async (seat) => {
           const prompt = buildPrompt('LASTCALL', {
@@ -402,9 +467,20 @@ export async function runTable({
       }
     }
 
-    if (siftPromise) siftResult = await siftPromise;
-
     // STAGE 6: RULING
+    const rulingCap = overCap('RULING');
+    if (rulingCap) {
+      return stoppedResult(rulingCap, {
+        findings: allFindings,
+        lastCall: lastCallItems,
+        disputes: rebuttals,
+        seams,
+        fixRisks,
+      });
+    }
+    if (siftPromise) siftResult = await siftPromise;
+    // Only the judge reads the shuffled list; ids, events and the closing list keep seat order.
+    const judgeOrder = judgeOrderOf(allFindings, request.seed);
     const judgePrompt = buildPrompt('RULING', {
       seat: resolvedJudge,
       request,
@@ -412,7 +488,8 @@ export async function runTable({
       repoRoot: request.repoRoot,
       budget: request.budget,
       requirements: request.requirements,
-      findings: allFindings,
+      findings: judgeOrder.findings,
+      shuffled: true,
       rebuttals,
       seams,
       fixRisks,
@@ -445,6 +522,7 @@ export async function runTable({
         blockingCount: 0,
         sift: siftResult,
         unknownSources: 0,
+        judgeOrder: { seed: judgeOrder.seed, ids: judgeOrder.ids },
       };
     }
 
@@ -507,7 +585,7 @@ export async function runTable({
     }
 
     if (typeof checkpoint === 'function') {
-      await checkpoint('ruling', ruling);
+      await checkpoint('ruling', { ...ruling, judgeOrder: { seed: judgeOrder.seed, ids: judgeOrder.ids } });
     }
 
     return {
@@ -523,6 +601,7 @@ export async function runTable({
       blockingCount,
       sift: siftResult,
       unknownSources,
+      judgeOrder: { seed: judgeOrder.seed, ids: judgeOrder.ids },
     };
   } finally {
     // Abort, then wait for the sift at most 2 s, so no sift request runs after the lock is released.

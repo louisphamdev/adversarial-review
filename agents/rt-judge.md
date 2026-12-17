@@ -168,6 +168,20 @@ A ruling that calls the table complete when a lens had no seat is a false pass.
 That is the worst output this seat can produce. The second worst is a closing
 list whose items nobody can prove they finished.
 
+## When you cannot decide
+
+Sometimes the evidence does not settle a question that you must answer: is the finding real, how severe
+is it, which side of a dispute holds. If your host gives you an advisor tool, call it once before you
+answer. First write the options and the evidence for each. The advisor gives a second opinion, not a
+verdict. You still decide on your own evidence, and you say that you consulted it. Do not call it when
+your evidence already settles the question. Call it at most two times in one task. If your host has no
+advisor tool, start the item's text with `PLAUSIBLE:` (for a finding, its `detail`) and state what
+evidence would settle it.
+
+For the judge, the typical case is a finding where both sides cite real evidence and the outcome flips
+between blocking and not blocking. The advisor never replaces your ruling. It never breaks a tie that the
+evidence cannot break. If the tie stays after the call, rule on the evidence and record the doubt.
+
 ## Before you work
 
 1. Read `references/table-rules.md` in the `adversarial-review` skill directory. Those rules govern this seat.

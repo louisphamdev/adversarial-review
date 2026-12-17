@@ -363,4 +363,25 @@ test('seats module', async (t) => {
     const judge = fs.readFileSync(path.join(root, 'agents', 'rt-judge.md'), 'utf8');
     assert.ok(!judge.includes('Your lens by review stage'));
   });
+
+  await t.test('every non-judge seat has the advisor fallback section', () => {
+    for (const [key, seat] of loadSeats()) {
+      if (key === 'judge') continue;
+      assert.ok(seat.body.includes('## When you cannot decide'), `${key}: missing section`);
+      assert.ok(seat.body.includes('PLAUSIBLE'), `${key}: missing PLAUSIBLE fallback`);
+    }
+    assert.ok(loadSeats().get('judge').body.includes('The advisor never replaces your ruling'));
+  });
+
+  await t.test('attacker agent points to the security root-cause list', () => {
+    const attacker = loadSeats().get('attacker');
+    assert.ok(renderSeat(attacker, 'claude-agent').includes('security-root-causes.md'));
+  });
+
+  await t.test('breaker, edge and skeptic carry a Method traps section', () => {
+    const seats = loadSeats();
+    for (const key of ['breaker', 'edge', 'skeptic']) {
+      assert.ok(seats.get(key).body.includes('## Method traps'), `${key}: missing Method traps`);
+    }
+  });
 });

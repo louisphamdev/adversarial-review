@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-17
+
+### Added
+- `run --seed <value>` sets the seed of the judge order. Without it, the seed is a hash of the sorted finding ids, so a resumed run gives the same order.
+- `review.maxMinutes` in the user config (default 90, `0` turns it off). See `references/configuration.md`.
+- `sift.provider` in the user config: `auto` (default), `opencode-go`, or `legacy`. The OpenCode Go route uses the endpoint `https://opencode.ai/inference/go/v1/systemone`, the model `jev-1.14`, and the key in `JEV_OPENCODE_KEY`. The OpenRouter and TypeSafe routes stay.
+- `doctor` prints `Sift key: found (<provider>, <endpoint>)` or `Sift key: not found`. The endpoint is the origin and the path of the URL only.
+- Rule 9 in `references/table-rules.md`: a seat that cannot decide asks the advisor once, or marks the item `PLAUSIBLE` when it has no advisor.
+- Rule 10 in `references/table-rules.md`: use a code index before grep when one exists.
+- Every seat has a section "When you cannot decide". The breaker, edge, and skeptic seats have a section "Method traps". The attacker seat has a list of root causes and a "Which layer answered" bullet.
+- `references/review-discipline.md`, `references/spec-hardening.md`, `references/after-the-ruling.md`, and `references/security-root-causes.md`. The last file is adapted from Claude-BugHunter (CC BY 4.0).
+- `SKILL.md` has a section "Review Discipline" that links these files.
+
+### Changed
+- CAUTION: A run with `--stage plan` exits with code 2 when the material holds two or more files named `*-plan.md`. A file that the diff deletes does not count. This holds for `run` and `preflight`. The exit happens before any seat starts. No flag turns it off. Review one phase plan per table with `--target <file>`.
+- CAUTION: A run stops at `review.maxMinutes` (default 90 minutes) before the next stage. The verdict is `BLOCK`, the exit code is 1, and `result.json` holds `stopped: "time cap"`, `nextStage`, and the unjudged `candidates`. A pause at `--until find` does not count. Set `review.maxMinutes: 0` to turn the cap off.
+- The RULING stage reads the findings in a seeded shuffle. The prompt says that the list is shuffled and that its order carries no rank. `judgeOrder` in `result.json` holds the seed and the ids. Finding ids, events, and the closing list keep the seat order.
+- The VERIFY rules tell seats to quote the changed text for a new defect and to put anything outside the change on a "next time" list.
+- A plain `run` with `sift.provider: auto` uses the OpenCode Go route when `JEV_OPENCODE_KEY` is set. A non-default `sift.url` or `sift.model` keeps the legacy route.
+
 ## [3.1.2] - 2026-10-06
 
 ### Fixed

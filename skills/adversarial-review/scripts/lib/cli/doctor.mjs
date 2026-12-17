@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { loadConfig } from '../config.mjs';
 import { resolveExecutable, runChild } from '../proc.mjs';
 import { readQuota } from '../quota.mjs';
-import { findKey } from '../sift.mjs';
+import { resolveJevSession } from '../jev.mjs';
 import { homeDir, stateDir } from '../paths.mjs';
 import { resolveOpencodeExe } from '../backends/opencode.mjs';
 import { PROFILE_STEPS, removeSandbox, writeProfileConfig } from '../sandbox.mjs';
@@ -237,8 +237,8 @@ export async function doctorCommand(
     `Quota: ${quota.percent !== null ? `${quota.percent}%` : 'unknown'} (source: ${quota.source})\n`
   );
 
-  const siftKey = await findKey(config?.sift, env);
-  stdout.write(`Sift key: ${siftKey ? 'found' : 'not found'}\n`);
+  const siftSession = await resolveJevSession(config?.sift, env);
+  stdout.write(`Sift key: ${siftSession.key ? `found (${siftSession.provider}, ${endpointOf(siftSession.url)})` : 'not found'}\n`);
 
   if (flags.probe) {
     stdout.write('\n--- Probe checks ---\n');
@@ -248,4 +248,14 @@ export async function doctorCommand(
 
   stdout.write('\n');
   return missingConfiguredBackend || unsupportedOpencode ? 1 : 0;
+}
+
+// Origin and path only: a user-set URL can carry a credential in its query or user info.
+export function endpointOf(url) {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return 'custom url';
+  }
 }

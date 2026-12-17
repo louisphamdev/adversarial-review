@@ -513,6 +513,28 @@ test('config module', async (t) => {
       assert.equal(good.config.sift.concurrency, 2);
       assert.equal(good.config.sift.routerThreshold, 0.5);
       assert.equal(good.warnings.length, 0);
+      assert.equal(good.config.sift.provider, 'auto');
+
+      fs.writeFileSync(userCfgPath, JSON.stringify({ version: 3, sift: { provider: 'bogus' } }));
+      const badProv = loadConfig({ env });
+      assert.equal(badProv.config.sift.provider, 'auto');
+      assert.ok(badProv.warnings.some((w) => /sift.provider/.test(w)));
+      fs.writeFileSync(userCfgPath, JSON.stringify({ version: 3, sift: { provider: 'opencode-go' } }));
+      const goProv = loadConfig({ env });
+      assert.equal(goProv.config.sift.provider, 'opencode-go');
+      assert.equal(goProv.warnings.length, 0);
+
+      assert.equal(goProv.config.review.maxMinutes, 90);
+      for (const badCap of [-1, 'ten', null]) {
+        fs.writeFileSync(userCfgPath, JSON.stringify({ version: 3, review: { maxMinutes: badCap } }));
+        const badMin = loadConfig({ env });
+        assert.equal(badMin.config.review.maxMinutes, 90);
+        assert.ok(badMin.warnings.some((w) => /review.maxMinutes/.test(w)));
+      }
+      fs.writeFileSync(userCfgPath, JSON.stringify({ version: 3, review: { maxMinutes: 0 } }));
+      const off = loadConfig({ env });
+      assert.equal(off.config.review.maxMinutes, 0);
+      assert.equal(off.warnings.length, 0);
     } finally {
       await c1();
       await c2();

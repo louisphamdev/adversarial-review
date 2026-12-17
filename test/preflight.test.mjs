@@ -383,3 +383,27 @@ test('run --from-preflight --allow-drift --detach finishes on changed material',
     await cleanup();
   }
 });
+
+test('preflight refuses two -plan.md files at stage plan, and --seed reaches the request through the bundle', async () => {
+  const { iso, repo, cleanup } = await setupRepo();
+  try {
+    await writeFile(path.join(repo.root, 'a-plan.md'), 'a\n');
+    await writeFile(path.join(repo.root, 'b-plan.md'), 'b\n');
+    const refused = await runCli(['preflight', '--route', 'spawn', '--backend', 'custom', '--stage', 'plan', '--json'], { env: iso.env, cwd: repo.root });
+    assert.equal(refused.code, 2, refused.stderr);
+    assert.match(refused.stderr, /The plan stage reviews one phase plan per table\. The material holds 2 plan files: a-plan\.md, b-plan\.md\./);
+
+    const pre = await runCli(['preflight', '--route', 'spawn', '--backend', 'custom', '--seats', 'breaker', '--until', 'find', '--seed', 's9', '--json'], { env: iso.env, cwd: repo.root });
+    assert.equal(pre.code, 0, pre.stderr);
+    const { path: bundlePath } = JSON.parse(pre.stdout);
+    const run = await runCli(['run', '--from-preflight', bundlePath], { env: iso.env, cwd: repo.root });
+    assert.equal(run.code, 0, run.stderr);
+    const runsBase = path.join(iso.home, '.adversarial-review', 'runs');
+    const repoDir = (await readdir(runsBase))[0];
+    const runDir = path.join(runsBase, repoDir, (await readdir(path.join(runsBase, repoDir)))[0]);
+    const req = JSON.parse(await readFile(path.join(runDir, 'request.json'), 'utf8'));
+    assert.equal(req.seed, 's9');
+  } finally {
+    await cleanup();
+  }
+});

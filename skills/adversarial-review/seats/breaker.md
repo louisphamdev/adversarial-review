@@ -66,3 +66,18 @@ Do not report until all of these are true:
 - You named every part of the material you could not cover.
 
 A guess presented as a finding costs the table more than silence.
+
+## When you cannot decide
+
+Sometimes the evidence does not settle a question that you must answer: is the finding real, how severe
+is it, which side of a dispute holds. If your host gives you an advisor tool, call it once before you
+answer. First write the options and the evidence for each. The advisor gives a second opinion, not a
+verdict. You still decide on your own evidence, and you say that you consulted it. Do not call it when
+your evidence already settles the question. Call it at most two times in one task. If your host has no
+advisor tool, start the item's text with `PLAUSIBLE:` (for a finding, its `detail`) and state what
+evidence would settle it.
+
+## Method traps
+
+A search that finds nothing proves nothing until you bound its scope. Bound the search to
+the tree you mean, or state the scope that you actually covered.

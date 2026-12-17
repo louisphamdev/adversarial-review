@@ -23,6 +23,13 @@ Use the roundtable when an incorrect decision causes high rework costs:
 
 Do not use the roundtable for one-line changes or routine questions.
 
+## Review Discipline
+
+Review one phase plan per table. Do not put several phase plans of one large plan at one table.
+Write a roadmap and a glossary first. Then write one phase plan at a time. Take the names of each new plan from the merged code.
+The engine refuses a `--stage plan` run with two or more `*-plan.md` files.
+Read [review-discipline.md](skills/adversarial-review/references/review-discipline.md) for this rule and for the circuit breaker.
+
 ## Supported Hosts
 
 The installer configures adversarial-review for these agent hosts:

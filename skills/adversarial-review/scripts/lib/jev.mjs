@@ -7,6 +7,10 @@ export const DEFAULT_URL = 'https://openrouter.ai/api/alpha/decisions';
 export const DEFAULT_MODEL = 'typesafe/jev-1.13';
 export const TYPESAFE_API_URL = 'https://api.typesafe.ai/v1/systemone';
 export const TYPESAFE_DEFAULT_MODEL = 'jev-latest';
+// The Go plan route takes the model name without a provider prefix.
+export const OPENCODE_GO_URL = 'https://opencode.ai/inference/go/v1/systemone';
+export const OPENCODE_GO_MODEL = 'jev-1.14';
+export const OPENCODE_GO_KEY_ENV = 'JEV_OPENCODE_KEY';
 
 // Env var takes precedence over keyFile; empty or whitespace-only values count as absent.
 export async function findKey(config = {}, env = process.env, readFile = fs.readFile) {
@@ -52,6 +56,28 @@ export function resolveJevTarget(siftCfg = {}, env = process.env) {
     url: siftCfg.url || (native ? TYPESAFE_API_URL : DEFAULT_URL),
     model: siftCfg.model || (native ? TYPESAFE_DEFAULT_MODEL : DEFAULT_MODEL),
   };
+}
+
+// One place that picks key, url, model and provider for the sift and the router.
+// In 'auto', a url or model that differs from the shipped default counts as set by the user and wins.
+export async function resolveJevSession(siftCfg = {}, env = process.env, readFile = fs.readFile) {
+  const provider = siftCfg.provider || 'auto';
+  if (provider !== 'legacy') {
+    const goKey = env?.[OPENCODE_GO_KEY_ENV];
+    const hasGoKey = typeof goKey === 'string' && goKey.trim().length > 0;
+    if (provider === 'opencode-go') {
+      if (!hasGoKey) return { key: null };
+      return { key: goKey.trim(), url: OPENCODE_GO_URL, model: OPENCODE_GO_MODEL, provider: 'opencode-go' };
+    }
+    const userSet = (siftCfg.url && siftCfg.url !== DEFAULT_URL) || (siftCfg.model && siftCfg.model !== DEFAULT_MODEL);
+    if (hasGoKey && !userSet) {
+      return { key: goKey.trim(), url: OPENCODE_GO_URL, model: OPENCODE_GO_MODEL, provider: 'opencode-go' };
+    }
+  }
+  const key = await findKey(siftCfg, env, readFile);
+  if (!key) return { key: null };
+  const { url, model } = resolveJevTarget(siftCfg, env);
+  return { key, url, model, provider: 'legacy' };
 }
 
 export function capText(text, max) {
@@ -160,9 +186,8 @@ function probabilityOf(answer, label) {
 export async function makeJevRouter({ config = {}, env = process.env, fetch: f = globalThis.fetch, runDir, signal } = {}) {
   const siftCfg = config.sift || {};
   if (siftCfg.enabled === false) return null;
-  const key = await findKey(siftCfg, env);
+  const { key, url, model } = await resolveJevSession(siftCfg, env);
   if (!key) return null;
-  const { url, model } = resolveJevTarget(siftCfg, env);
   const limit = Number.isInteger(siftCfg.concurrency) ? siftCfg.concurrency : 8;
   const timeoutMs = typeof siftCfg.timeoutMs === 'number' ? siftCfg.timeoutMs : 60000;
   const questions = {

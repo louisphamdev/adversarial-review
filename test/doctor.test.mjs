@@ -1,3 +1,4 @@
+import { endpointOf } from '../skills/adversarial-review/scripts/lib/cli/doctor.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -195,6 +196,30 @@ test('doctor prints the lane cap and the parts that decide it', async () => {
     await runMain(['doctor'], { env, cwd: home, stdout, stderr: sink() });
     assert.match(stdout.text, /^lane cap: 1 \(ramCap \d+, cpuCap \d+, maxParallel 1; memory \d+ MB\)$/m);
   } finally {
+    await cleanup();
+  }
+});
+
+test('doctor prints the Sift key route and never the key', async () => {
+  const { env, cleanup } = await makeIsolatedEnv();
+  const bins = await makeFakeBins({ claude: '2.1.280 (Claude Code)', opencode: 'opencode v2.0.9' });
+  env[bins.pathKey] = bins.pathEnv;
+  try {
+    const none = sink();
+    await runMain(['doctor'], { env: { ...env, JEV_OPENCODE_KEY: '', JEV_API_KEY: '', TYPESAFE_API_KEY: '' }, stdout: none, stderr: sink() });
+    assert.match(none.text, /Sift key: not found/);
+    const go = sink();
+    await runMain(['doctor'], { env: { ...env, JEV_OPENCODE_KEY: 'doctor-go-secret' }, stdout: go, stderr: sink() });
+    assert.match(go.text, /Sift key: found \(opencode-go, https:\/\/opencode\.ai\/inference\/go\/v1\/systemone\)/);
+    assert.equal(go.text.includes('doctor-go-secret'), false);
+    const legacy = sink();
+    await runMain(['doctor'], { env: { ...env, JEV_OPENCODE_KEY: '', JEV_API_KEY: 'doctor-legacy-secret' }, stdout: legacy, stderr: sink() });
+    assert.match(legacy.text, /Sift key: found \(legacy, https:\/\/openrouter\.ai\/api\/alpha\/decisions\)/);
+    assert.equal(legacy.text.includes('doctor-legacy-secret'), false);
+    assert.equal(endpointOf('https://user:pw@jev.example/v1/x?token=abc'), 'https://jev.example/v1/x');
+    assert.equal(endpointOf('not a url'), 'custom url');
+  } finally {
+    await bins.cleanup();
     await cleanup();
   }
 });

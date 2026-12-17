@@ -44,7 +44,10 @@ The live table runs these stages in order:
 Each seat reads the material alone.
 Seats must not communicate during this stage.
 Every seat submits its findings to the lead.
+FIND output is a candidate list, not a result.
+Never start a second FIND on the same material before the judge has ruled on the first.
 When you spawn a seat, write `Review stage: <spec|plan|code|debug>.` as the first line of its task.
+A seat that cannot decide follows rule 9 of `table-rules.md`: it asks the advisor once, or marks the item `PLAUSIBLE:`.
 
 ### 2. TABLE
 
@@ -67,6 +70,8 @@ After this stage, the review scope freezes.
 ### 5. RULING
 
 Spawn `rt-judge` with clean context.
+List the findings to the judge in a seeded shuffle, not in seat order, and record the seed. A judge favours findings by their position.
+An engine run (`adversarial-review run`) does this itself and records `judgeOrder {seed, ids}` in `result.json`.
 The judge evaluates all surviving findings and disputes.
 The judge returns a ruling with the closing list and gate verdict.
 Never fix code before the ruling finishes.

@@ -1,7 +1,7 @@
 // The decision sift: one focused Jev request per finding, scoped to the reviewed material.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { askJev, resolveJevTarget, mapLimit, capText, appendJevLog, isSecretPath, findKey, JEV_STATE_CAP } from './jev.mjs';
+import { askJev, resolveJevSession, mapLimit, capText, appendJevLog, isSecretPath, JEV_STATE_CAP } from './jev.mjs';
 
 export { findKey, DEFAULT_URL, DEFAULT_MODEL, TYPESAFE_API_URL, TYPESAFE_DEFAULT_MODEL } from './jev.mjs';
 
@@ -219,11 +219,11 @@ export async function siftFindings({ findings, rebuttals = [], scope = { files: 
   try {
     const siftCfg = config?.sift && typeof config.sift === 'object' ? config.sift : {};
     if (siftCfg.enabled === false) return { status: 'skipped', reason: 'disabled', rows: [], readingOrder: [] };
-    const key = await findKey(siftCfg, env);
+    const session = await resolveJevSession(siftCfg, env);
+    const { key, url, model } = session;
     if (!key) return { status: 'skipped', reason: 'no-key', rows: [], readingOrder: [] };
     if (!Array.isArray(findings) || findings.length === 0) return { status: 'skipped', reason: 'no-findings', rows: [], readingOrder: [] };
 
-    const { url, model } = resolveJevTarget(siftCfg, env);
     const limit = Number.isInteger(siftCfg.concurrency) ? siftCfg.concurrency : 8;
     const deadline = typeof siftCfg.timeoutMs === 'number' ? siftCfg.timeoutMs : 60000;
     const overall = new AbortController();

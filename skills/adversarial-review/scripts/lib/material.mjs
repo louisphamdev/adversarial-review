@@ -60,6 +60,22 @@ export function materialSizeWarning(material = {}) {
   return `The material is large: ${lines} ${what} in ${files} files (limits: ${LARGE_MATERIAL.lines} lines, ${LARGE_MATERIAL.files} files). Run one table per subsystem: ${split}.`;
 }
 
+const PLAN_FILE_RE = /-plan\.md$/i;
+
+// Names of the phase plan files in a material. Only names that end in -plan.md are kept.
+function planFilesOf(relPaths) {
+  return relPaths.filter((p) => PLAN_FILE_RE.test(p.split('/').pop())).sort();
+}
+
+// The plan stage reviews one phase plan per table. Several phase plans at one table give
+// findings about names that do not match between plans, and the review does not converge.
+export function multiPlanError(material = {}, stage) {
+  if (stage !== 'plan') return null;
+  const plans = Array.isArray(material.planFiles) ? material.planFiles : [];
+  if (plans.length < 2) return null;
+  return `The plan stage reviews one phase plan per table. The material holds ${plans.length} plan files: ${plans.join(', ')}. Review the current phase plan only (--target <file>). Plan the next phase after this phase is coded and merged.`;
+}
+
 function hashDiff(diffText, commit) {
   const norm = normalizeDiff(diffText);
   const c = (commit || '').trim();
@@ -98,6 +114,7 @@ async function walkDir(dir) {
     lines: totalLines,
     hash: hasher.digest('hex'),
     subsystems: bySubsystem(entries),
+    planFiles: planFilesOf(entries.map((e) => e.relPath)),
   };
 }
 
@@ -160,7 +177,14 @@ async function getDiffMaterial(root, base, runChild) {
   const commit = commitRes.code === 0 ? commitRes.stdout.trim() : '';
   const hash = hashDiff(fullText, commit);
 
-  return { text: fullText, files, lines, hash, commit, untrackedFiles };
+  // A deleted file is not under review, so the plan guard leaves it out.
+  const deleted = new Set();
+  for (const block of normalizedDiff.split(/^(?=diff --git )/m)) {
+    const m = /^diff --git a\/.* b\/(.*)$/m.exec(block);
+    if (m && /^deleted file mode /m.test(block)) deleted.add(m[1]);
+  }
+  const presentFiles = [...changedFiles].filter((f) => !deleted.has(f));
+  return { text: fullText, files, lines, hash, commit, untrackedFiles, presentFiles };
 }
 
 // Resolves review material from a file, directory, or working tree git diff.
@@ -192,6 +216,7 @@ export async function resolveMaterial({
       hash: diffMat.hash,
       base,
       subsystems: bySubsystem([...diffLineEntries(normalizeDiff(diffMat.text)), ...untracked]),
+      planFiles: planFilesOf(diffMat.presentFiles),
     };
   }
 
@@ -227,6 +252,7 @@ export async function resolveMaterial({
       lines: countLines(text),
       hash,
       subsystems: [{ dir: '.', lines: countLines(text) }],
+      planFiles: planFilesOf([path.basename(targetPath)]),
     };
   }
 
@@ -241,6 +267,7 @@ export async function resolveMaterial({
       lines: dirInfo.lines,
       hash: dirInfo.hash,
       subsystems: dirInfo.subsystems,
+      planFiles: dirInfo.planFiles,
     };
   }
 

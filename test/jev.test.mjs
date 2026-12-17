@@ -9,6 +9,11 @@ import {
   mapLimit,
   makeJevRouter,
   resolveJevTarget,
+  resolveJevSession,
+  OPENCODE_GO_URL,
+  OPENCODE_GO_MODEL,
+  DEFAULT_URL,
+  DEFAULT_MODEL,
   isSecretPath,
   redactSecretLines,
   JEV_STATE_CAP,
@@ -125,5 +130,60 @@ describe('makeJevRouter', () => {
     const router = await makeJevRouter({ config: { sift: { enabled: true, url: 'https://x', model: 'm' } }, env: { JEV_API_KEY: 'k' }, fetch: async () => ({ ok: false, status: 500, text: async () => '' }) });
     const answers = await router({ items: [{ id: 'C1', anchors: {} }], deltaText: 'd' });
     assert.equal(answers.get('C1'), null);
+  });
+});
+
+describe('resolveJevSession and the Go route', () => {
+  const GO_KEY = 'go-secret-key-value';
+  const capture = () => {
+    const calls = [];
+    const fetch = async (url, opts) => {
+      calls.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ answers: { touches: { probabilities: { yes: 0.5 } } } }) };
+    };
+    return { calls, fetch };
+  };
+  const item = { items: [{ id: 'C1', anchors: {} }], deltaText: 'x' };
+  const shipped = { enabled: true, url: DEFAULT_URL, model: DEFAULT_MODEL, provider: 'auto' };
+
+  it('auto with a Go key and shipped defaults uses the Go endpoint, model and key', async () => {
+    const { calls, fetch } = capture();
+    const router = await makeJevRouter({ config: { sift: shipped }, env: { JEV_OPENCODE_KEY: GO_KEY }, fetch });
+    await router(item);
+    assert.equal(calls[0].url, OPENCODE_GO_URL);
+    assert.equal(calls[0].body.model, 'jev-1.14');
+    assert.equal(OPENCODE_GO_MODEL, 'jev-1.14');
+    assert.equal(calls[0].headers.Authorization, `Bearer ${GO_KEY}`);
+  });
+  it('auto keeps a url the user set', async () => {
+    const { calls, fetch } = capture();
+    const cfg = { ...shipped, url: 'https://my.example/systemone' };
+    const router = await makeJevRouter({ config: { sift: cfg }, env: { JEV_OPENCODE_KEY: GO_KEY, JEV_API_KEY: 'legacy-key' }, fetch });
+    await router(item);
+    assert.equal(calls[0].url, 'https://my.example/systemone');
+    assert.equal(calls[0].headers.Authorization, 'Bearer legacy-key');
+  });
+  it('legacy forces the old default url and model even with a Go key', async () => {
+    const { calls, fetch } = capture();
+    const cfg = { ...shipped, provider: 'legacy' };
+    const router = await makeJevRouter({ config: { sift: cfg }, env: { JEV_OPENCODE_KEY: GO_KEY, JEV_API_KEY: 'legacy-key' }, fetch });
+    await router(item);
+    assert.equal(calls[0].url, DEFAULT_URL);
+    assert.equal(calls[0].body.model, DEFAULT_MODEL);
+  });
+  it('returns key null when no key exists, and for opencode-go without its key', async () => {
+    assert.deepEqual(await resolveJevSession(shipped, {}), { key: null });
+    assert.deepEqual(await resolveJevSession({ ...shipped, provider: 'opencode-go' }, { JEV_API_KEY: 'k' }), { key: null });
+    assert.deepEqual(await resolveJevSession({ ...shipped, provider: 'auto' }, { JEV_OPENCODE_KEY: '  ' }), { key: null });
+  });
+  it('opencode-go ignores a user url and reports its provider', async () => {
+    const s = await resolveJevSession({ provider: 'opencode-go', url: 'https://other' }, { JEV_OPENCODE_KEY: GO_KEY });
+    assert.equal(s.url, OPENCODE_GO_URL);
+    assert.equal(s.provider, 'opencode-go');
+  });
+  it('reads the legacy key file through the readFile parameter', async () => {
+    const s = await resolveJevSession({ ...shipped, keyFile: '/k', apiKeyEnv: 'JEV_API_KEY' }, {}, async () => 'JEV_API_KEY=filekey\n');
+    assert.equal(s.key, 'filekey');
+    assert.equal(s.provider, 'legacy');
   });
 });

@@ -26,6 +26,7 @@ export const COMMAND_OPTIONS = {
     'keep-sandbox': { type: 'boolean' },
     'allow-repo-change': { type: 'boolean' },
     'from-preflight': { type: 'string' },
+    seed: { type: 'string' },
   },
   status: {
     latest: { type: 'boolean' },

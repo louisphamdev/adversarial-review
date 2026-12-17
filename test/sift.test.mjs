@@ -199,6 +199,21 @@ describe('siftFindings', () => {
     assert.ok(Date.now() - t0 < 2000);
     assert.equal(r.reason, 'all-failed');
   });
+  it('uses the Go endpoint when JEV_OPENCODE_KEY is set and the url is the shipped default', async () => {
+    const { root, runDir, scope } = repo();
+    const calls = [];
+    const fetch = async (url, opts) => {
+      calls.push({ url, model: JSON.parse(opts.body).model, auth: opts.headers.Authorization });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ answers: answer() }) };
+    };
+    const shipped = { sift: { enabled: true, url: 'https://openrouter.ai/api/alpha/decisions', model: 'typesafe/jev-1.13', provider: 'auto', concurrency: 8, timeoutMs: 2000 } };
+    const findings = [{ id: 'b-1', seat: 'b', file: 'lib/a.mjs', line: '5', title: 't', evidence: 'lib/a.mjs:5', doneWhen: 'w' }];
+    await siftFindings({ findings, scope, repoRoot: root, runDir, config: shipped, env: { JEV_OPENCODE_KEY: 'go-key-x' }, fetch });
+    assert.equal(calls.length > 0, true);
+    assert.equal(calls[0].url, 'https://opencode.ai/inference/go/v1/systemone');
+    assert.equal(calls[0].model, 'jev-1.14');
+    assert.equal(calls[0].auth, 'Bearer go-key-x');
+  });
   it('skips with no key and when disabled', async () => {
     assert.equal((await siftFindings({ findings: [{ id: 'a' }], config: cfg, env: {} })).reason, 'no-key');
     assert.equal((await siftFindings({ findings: [{ id: 'a' }], config: { sift: { enabled: false } }, env })).reason, 'disabled');

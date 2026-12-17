@@ -31,6 +31,22 @@ Do not report until all of these are true:
 
 An edge case that no caller can produce is noise. Say how the input arrives.
 
+## When you cannot decide
+
+Sometimes the evidence does not settle a question that you must answer: is the finding real, how severe
+is it, which side of a dispute holds. If your host gives you an advisor tool, call it once before you
+answer. First write the options and the evidence for each. The advisor gives a second opinion, not a
+verdict. You still decide on your own evidence, and you say that you consulted it. Do not call it when
+your evidence already settles the question. Call it at most two times in one task. If your host has no
+advisor tool, start the item's text with `PLAUSIBLE:` (for a finding, its `detail`) and state what
+evidence would settle it.
+
+## Method traps
+
+A test shows that a behavior is current, not that it is intended. Treat a risk as accepted only
+when a comment, a decision record or a name states the trade-off. Otherwise file it and let the table
+decide.
+
 ## Your lens by review stage
 
 The first line of your task names the review stage, in the form `Review stage: <stage>.`

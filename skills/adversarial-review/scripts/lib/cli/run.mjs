@@ -204,6 +204,13 @@ export async function runCommand(
         req.route = { ...(req.route || {}), stages: spawnStages(req.route?.stages) };
         requestChanged = true;
       }
+      // A pause at `--until find` does not count toward review.maxMinutes: the clock goes on
+      // from the time the run had used when it paused.
+      if (typeof req.pausedElapsedMs === 'number' && Number.isFinite(req.pausedElapsedMs)) {
+        req.startedAt = Date.now() - req.pausedElapsedMs;
+        delete req.pausedElapsedMs;
+        requestChanged = true;
+      }
       if (requestChanged) {
         await writeFileAtomic(path.join(runDir, 'request.json'), JSON.stringify(req, null, 2) + '\n');
       }
@@ -487,6 +494,9 @@ function baseRequest({ flags, material, config, resolvedStage, chosen, noSeat, r
     allowGaps: Boolean(flags['allow-gaps'] || flags.allowGaps),
     allowDrift: Boolean(flags['allow-drift'] || flags.allowDrift),
     until: flags.until || null,
+    // The time cap counts from here; a resume reads it back, so the cap covers the whole run.
+    startedAt: Date.now(),
+    seed: typeof flags.seed === 'string' && flags.seed !== '' ? flags.seed : null,
     route: null,
     backend: hostBackend,
     swarmBackend,
@@ -1192,9 +1202,14 @@ async function executePipeline({
       loadSeatCheckpoint: (seatKey) => readSeatCheckpoint(runDir, seatKey),
       onSeatDone: (e) => appendEvent(runDir, { event: 'seat_done', stage: 'FIND', findingCount: e.findings.length, ...e }),
       sift: siftObj,
+      maxMinutes: config.review?.maxMinutes ?? 90,
     });
   } catch (err) {
     if (err instanceof StopUntilFindError) {
+      if (Number.isFinite(request.startedAt)) {
+        const paused = { ...request, pausedElapsedMs: Math.max(0, Date.now() - request.startedAt) };
+        await writeFileAtomic(path.join(runDir, 'request.json'), JSON.stringify(paused, null, 2) + '\n');
+      }
       await appendEvent(runDir, { event: 'run_end', gateVerdict: null, exitCode: 0, stopped: 'until-find' });
       if (flags.json) {
         stdout.write(JSON.stringify({ runDir, stage: 'find', status: 'stopped_until' }, null, 2) + '\n');
@@ -1255,17 +1270,37 @@ async function executePipeline({
     },
     ruling: pipelineResult.ruling,
     sift: pipelineResult.sift,
+    ...(pipelineResult.judgeOrder ? { judgeOrder: pipelineResult.judgeOrder } : {}),
+    ...(pipelineResult.stopped
+      ? {
+          stopped: pipelineResult.stopped,
+          nextStage: pipelineResult.nextStage,
+          elapsedMinutes: pipelineResult.elapsedMinutes,
+          maxMinutes: pipelineResult.maxMinutes,
+          candidates: pipelineResult.candidates || [],
+        }
+      : {}),
     ...(integrityReport ? { integrity: integrityReport } : {}),
     engineVersion: ENGINE_VERSION,
     schemaVersion: SCHEMA_VERSION,
   };
 
   await writeResult(runDir, finalResult);
-  await appendEvent(runDir, { event: 'run_end', gateVerdict: finalResult.gateVerdict, exitCode: finalResult.exitCode });
+  await appendEvent(runDir, {
+    event: 'run_end',
+    gateVerdict: finalResult.gateVerdict,
+    exitCode: finalResult.exitCode,
+    ...(finalResult.stopped ? { stopped: finalResult.stopped } : {}),
+  });
 
   if (flags.json) {
     stdout.write(JSON.stringify(finalResult, null, 2) + '\n');
   } else {
+    if (finalResult.stopped === 'time cap') {
+      stdout.write(
+        `Stopped: time cap (${finalResult.elapsedMinutes} of ${finalResult.maxMinutes} minutes) before ${STAGE_LABEL[finalResult.nextStage] || finalResult.nextStage}. Narrow the material, or raise review.maxMinutes.\n`
+      );
+    }
     stdout.write(`Verdict: ${finalResult.gateVerdict}\n`);
     stdout.write(`Exit Code: ${finalResult.exitCode}\n`);
     stdout.write(`Blocking count: ${finalResult.blockingCount}\n`);
@@ -1276,6 +1311,8 @@ async function executePipeline({
 
   return finalResult.exitCode;
 }
+
+const STAGE_LABEL = { LASTCALL: 'LAST CALL' };
 
 // A seat that streams writes many chunks per second; the event log takes one line per 15 s.
 const SEAT_OUTPUT_EVERY_MS = 15000;

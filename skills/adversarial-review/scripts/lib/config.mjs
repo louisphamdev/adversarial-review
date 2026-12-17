@@ -51,9 +51,13 @@ export const DEFAULTS = Object.freeze({
     timeoutMs: 60000,
     concurrency: 8,
     routerThreshold: 0.3,
+    provider: 'auto',
   }),
   patchReview: Object.freeze({
     maxRounds: 3,
+  }),
+  review: Object.freeze({
+    maxMinutes: 90,
   }),
   catalog: Object.freeze({
     maxAgeDays: 7,
@@ -144,6 +148,9 @@ export function loadConfig({ env = process.env, repoRoot, flags = {}, stderr } =
       }
       if (userJson.patchReview && typeof userJson.patchReview === 'object' && !Array.isArray(userJson.patchReview)) {
         config.patchReview = { ...config.patchReview, ...userJson.patchReview };
+      }
+      if (userJson.review && typeof userJson.review === 'object' && !Array.isArray(userJson.review)) {
+        config.review = { ...config.review, ...userJson.review };
       }
       if (userJson.catalog && typeof userJson.catalog === 'object' && !Array.isArray(userJson.catalog)) {
         config.catalog = { ...config.catalog, ...userJson.catalog };
@@ -266,6 +273,11 @@ export function loadConfig({ env = process.env, repoRoot, flags = {}, stderr } =
     warnings.push('patchReview.maxRounds must be an integer >= 1; the default 3 is used');
     config.patchReview = { ...config.patchReview, maxRounds: 3 };
   }
+  const maxMinutes = config.review?.maxMinutes;
+  if (typeof maxMinutes !== 'number' || !Number.isFinite(maxMinutes) || maxMinutes < 0) {
+    warnings.push('review.maxMinutes must be a number >= 0; the default 90 is used');
+    config.review = { ...config.review, maxMinutes: 90 };
+  }
   if (!Number.isInteger(config.sift?.concurrency) || config.sift.concurrency < 1 || config.sift.concurrency > 32) {
     warnings.push('sift.concurrency must be an integer from 1 to 32; the default 8 is used');
     config.sift = { ...config.sift, concurrency: 8 };
@@ -273,6 +285,10 @@ export function loadConfig({ env = process.env, repoRoot, flags = {}, stderr } =
   if (typeof config.sift?.routerThreshold !== 'number' || config.sift.routerThreshold < 0 || config.sift.routerThreshold > 1) {
     warnings.push('sift.routerThreshold must be a number from 0 to 1; the default 0.3 is used');
     config.sift = { ...config.sift, routerThreshold: 0.3 };
+  }
+  if (!['auto', 'opencode-go', 'legacy'].includes(config.sift?.provider)) {
+    warnings.push('sift.provider must be "auto", "opencode-go" or "legacy"; the default "auto" is used');
+    config.sift = { ...config.sift, provider: 'auto' };
   }
 
   if (stderr && typeof stderr.write === 'function') {

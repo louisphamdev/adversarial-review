@@ -73,3 +73,13 @@ Do not report until all of these are true:
   no tests at all.
 
 "No tests exist" is a finding, not a gap. Report it.
+
+## When you cannot decide
+
+Sometimes the evidence does not settle a question that you must answer: is the finding real, how severe
+is it, which side of a dispute holds. If your host gives you an advisor tool, call it once before you
+answer. First write the options and the evidence for each. The advisor gives a second opinion, not a
+verdict. You still decide on your own evidence, and you say that you consulted it. Do not call it when
+your evidence already settles the question. Call it at most two times in one task. If your host has no
+advisor tool, start the item's text with `PLAUSIBLE:` (for a finding, its `detail`) and state what
+evidence would settle it.

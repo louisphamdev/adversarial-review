@@ -77,4 +77,73 @@ describe('review stage at run start and on resume', () => {
       } finally { await cleanup(); }
     });
   }
+
+  it('--stage plan with two -plan.md files exits 2 before any seat and creates no run directory', async () => {
+    const { iso, repo, cleanup } = await setup();
+    try {
+      await fs.writeFile(path.join(repo.root, 'p1-plan.md'), '# phase 1\n');
+      await fs.writeFile(path.join(repo.root, 'p2-plan.md'), '# phase 2\n');
+      const r = spawnSync(process.execPath, [CLI, 'run', '--route', 'spawn', '--backend', 'custom', '--stage', 'plan'], { cwd: repo.root, env: iso.env, encoding: 'utf8' });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /The plan stage reviews one phase plan per table\. The material holds 2 plan files: p1-plan\.md, p2-plan\.md\./);
+      assert.deepEqual(allRunDirs(iso.home), []);
+      const code = spawnSync(process.execPath, [CLI, 'run', '--route', 'spawn', '--backend', 'custom', '--stage', 'code', '--until', 'find'], { cwd: repo.root, env: iso.env, encoding: 'utf8' });
+      assert.equal(code.status, 0, code.stderr);
+      const [dir] = allRunDirs(iso.home);
+      assert.equal(typeof JSON.parse(readFileSync(path.join(dir, 'request.json'), 'utf8')).startedAt, 'number');
+    } finally { await cleanup(); }
+  });
+
+  it('review.maxMinutes past the cap writes stopped: time cap to result.json and run_end, and exits 1', async () => {
+    const { iso, repo, cleanup } = await setup();
+    try {
+      const cfgPath = path.join(iso.home, '.adversarial-review', 'config.json');
+      const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+      await fs.writeFile(cfgPath, JSON.stringify({ ...cfg, review: { maxMinutes: 0.00001 } }));
+      const r = spawnSync(process.execPath, [CLI, 'run', '--route', 'spawn', '--backend', 'custom'], { cwd: repo.root, env: iso.env, encoding: 'utf8' });
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stdout, /Stopped: time cap \([\d.]+ of 0\.00001 minutes\) before (FIND|TABLE|LAST CALL)\. Narrow the material, or raise review\.maxMinutes\./);
+      const [dir] = allRunDirs(iso.home);
+      const result = JSON.parse(readFileSync(path.join(dir, 'result.json'), 'utf8'));
+      assert.equal(result.stopped, 'time cap');
+      assert.equal(result.gateVerdict, 'BLOCK');
+      assert.equal(result.ruling, null);
+      assert.ok(Array.isArray(result.candidates));
+      const events = readFileSync(path.join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      assert.equal(events.filter((e) => e.event === 'run_end').at(-1).stopped, 'time cap');
+    } finally { await cleanup(); }
+  });
+
+  it('a finished run writes judgeOrder with the --seed value to result.json', async () => {
+    const { iso, repo, cleanup } = await setup();
+    try {
+      const r = spawnSync(process.execPath, [CLI, 'run', '--route', 'spawn', '--backend', 'custom', '--seed', 's1'], { cwd: repo.root, env: iso.env, encoding: 'utf8' });
+      const [dir] = allRunDirs(iso.home);
+      const result = JSON.parse(readFileSync(path.join(dir, 'result.json'), 'utf8'));
+      assert.ok(result.ruling, r.stderr);
+      assert.equal(result.judgeOrder.seed, 's1');
+      assert.deepEqual([...result.judgeOrder.ids].sort(), result.raw.findings.map((f) => f.id).sort());
+    } finally { await cleanup(); }
+  });
+
+  it('a pause at --until find does not count toward the cap: resume restarts the clock from the used time', async () => {
+    const { iso, repo, cleanup } = await setup();
+    try {
+      const r = spawnSync(process.execPath, [CLI, 'run', '--route', 'spawn', '--backend', 'custom', '--until', 'find'], { cwd: repo.root, env: iso.env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const [dir] = allRunDirs(iso.home);
+      const reqPath = path.join(dir, 'request.json');
+      const paused = JSON.parse(readFileSync(reqPath, 'utf8'));
+      assert.equal(typeof paused.pausedElapsedMs, 'number');
+      // Pretend the run started 3 hours ago and used 1 second before the pause.
+      await fs.writeFile(reqPath, JSON.stringify({ ...paused, startedAt: Date.now() - 3 * 3600000, pausedElapsedMs: 1000 }, null, 2));
+      const before = Date.now();
+      const res = spawnSync(process.execPath, [CLI, 'run', '--resume', dir], { cwd: repo.root, env: iso.env, encoding: 'utf8' });
+      const result = JSON.parse(readFileSync(path.join(dir, 'result.json'), 'utf8'));
+      assert.equal(result.stopped, undefined, res.stdout + res.stderr);
+      const req = JSON.parse(readFileSync(reqPath, 'utf8'));
+      assert.equal(req.pausedElapsedMs, undefined);
+      assert.ok(req.startedAt >= before - 1000 - 50, 'the clock restarts from the used time');
+    } finally { await cleanup(); }
+  });
 });

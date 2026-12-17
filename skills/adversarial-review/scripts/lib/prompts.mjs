@@ -545,7 +545,7 @@ export function buildPrompt(stage, ctx = {}) {
 
     stageSpecific = [
       'You did not watch this debate. Rule on it.',
-      `=== FINDINGS ===\n${board}`,
+      `=== FINDINGS ===\n${ctx.shuffled ? 'The list is shuffled. Its order carries no rank.\n' : ''}${board}`,
       `=== CONTESTED, WITH THE OWNER'S ANSWER ===\n${rebuttalsText}`,
       `=== SEAMS BETWEEN LENSES ===\n${seamsText}`,
       `=== RISKS IN THE PROPOSED FIXES ===\n${fixRisksText}`,

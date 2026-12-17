@@ -141,6 +141,22 @@ The field is false when a round has as many blocking items as the round before, 
 The command then prints a `Not converging` line.
 A loop that opens one item for each item that it closes does not end, so more rounds do not help.
 
+## Review Discipline
+
+Four references hold the rules that keep a review short and make it end:
+
+- `references/review-discipline.md`: rolling phases, the circuit breaker, the delta material, and the fan-out proof.
+- `references/spec-hardening.md`: the four lists that a spec needs before the plan stage.
+- `references/after-the-ruling.md`: how to read the closing list, and what each claim of success needs.
+- `references/security-root-causes.md`: the questions that the attacker seat asks of code that moves money or handles tokens.
+
+Rolling phases: review one phase plan per table, never several plans of one large plan.
+Write the next phase plan after the current phase is merged green, with names taken from the merged code.
+The `--stage plan` run exits with code 2 when the material holds two or more `*-plan.md` files.
+
+Circuit breaker: one full round and at most two rounds of `verify`, about 90 minutes in total. `review.maxMinutes` caps the `run` part.
+At the cap or at `Not converging`, stop, report the open items, and narrow the material. Never start a fourth round.
+
 ## Live Table
 
 On Claude Code with agent teams enabled, you can run a live interactive debate.

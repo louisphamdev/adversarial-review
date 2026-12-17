@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 
 import { loadConfig } from './config.mjs';
-import { resolveMaterial, materialSizeWarning } from './material.mjs';
+import { resolveMaterial, materialSizeWarning, multiPlanError } from './material.mjs';
 import { resolveSeats } from './seats.mjs';
 import { readQuota } from './quota.mjs';
 import { decideRoute } from './route.mjs';
@@ -101,6 +101,9 @@ export async function resolveRunPlan(flags = {}, { env = process.env, cwd = proc
     seatsFlag: flags.seats,
     projectSeats: config.projectSeats,
   });
+  // Before any seat starts, and with no flag to turn it off.
+  const planError = multiPlanError(material, resolvedStage);
+  if (planError) throw new ConfigError(planError);
   const sizeWarning = materialSizeWarning(material);
   for (const w of [...configWarnings, ...seatWarnings, ...(sizeWarning ? [sizeWarning] : [])]) {
     if (stderr?.write) stderr.write(`Warning: ${w}\n`);

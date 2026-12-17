@@ -9,6 +9,7 @@ import {
   runTable,
   runPatchReview,
   runVerify,
+  judgeOrderOf,
 } from '../skills/adversarial-review/scripts/lib/pipeline.mjs';
 import { loadSeats } from '../skills/adversarial-review/scripts/lib/seats.mjs';
 
@@ -908,6 +909,195 @@ describe('pipeline module', () => {
       });
       assert.equal(result.findings.length, 1);
       assert.ok(logged.some((m) => String(m).includes('event sink is gone')));
+    });
+  });
+
+  describe('judge order and time cap', () => {
+    const sixFindings = ['breaker-1', 'breaker-2', 'edge-1', 'edge-2', 'skeptic-1', 'skeptic-2'].map((id) => ({ id }));
+
+    it('judgeOrderOf: same findings and seed give the same order; another seed gives another order', () => {
+      const a = judgeOrderOf(sixFindings, 'seed-a');
+      const again = judgeOrderOf([...sixFindings].reverse(), 'seed-a');
+      const b = judgeOrderOf(sixFindings, 'seed-b');
+      assert.equal(a.seed, 'seed-a');
+      assert.deepEqual(a.ids, again.ids, 'the order depends on the seed and the ids, not on the input order');
+      assert.notDeepEqual(a.ids, b.ids);
+      assert.deepEqual([...a.ids].sort(), sixFindings.map((f) => f.id).sort());
+      assert.notDeepEqual(a.ids, sixFindings.map((f) => f.id), 'seed-a must not keep seat order');
+    });
+
+    it('judgeOrderOf: with no seed, the seed comes from the sorted ids, so a resume gives the same order', () => {
+      const first = judgeOrderOf(sixFindings, null);
+      const resumed = judgeOrderOf([...sixFindings].reverse(), undefined);
+      assert.match(first.seed, /^[0-9a-f]{64}$/);
+      assert.equal(first.seed, resumed.seed);
+      assert.deepEqual(first.ids, resumed.ids);
+      assert.equal(judgeOrderOf(sixFindings, 7).seed, '7');
+    });
+
+    const findOnly = (stagesSeen, prompts = {}) => async ({ stage, seat, prompt }) => {
+      stagesSeen.push(stage);
+      prompts[stage] = prompt;
+      if (stage === 'FIND') {
+        return {
+          ok: true,
+          value: {
+            findings: [1, 2, 3].map((n) => ({ title: `t${n}`, severity: 'minor', detail: 'd', evidence: 'e', doneWhen: 'w' })),
+            notRead: [],
+          },
+        };
+      }
+      if (stage === 'TABLE') return { ok: true, value: { positions: [], missedBetweenLenses: [], fixRisks: [] } };
+      if (stage === 'LASTCALL') return { ok: true, value: { notYetSaid: [] } };
+      if (stage === 'RULING') return { ok: true, value: { closingList: [], verdict: 'pass', coverage: 'all' } };
+      return { ok: false };
+    };
+
+    it('RULING reads the shuffled list with the shuffle line, and judgeOrder is in the result and the ruling checkpoint', async () => {
+      const stagesSeen = [];
+      const prompts = {};
+      const saved = {};
+      const result = await runTable({
+        request: { seed: 'fixed', stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker, edge],
+        judge,
+        runAgent: findOnly(stagesSeen, prompts),
+        checkpoint: async (name, data) => { saved[name] = data; },
+      });
+      const expected = judgeOrderOf(result.findings, 'fixed');
+      assert.deepEqual(result.judgeOrder, { seed: 'fixed', ids: expected.ids });
+      assert.deepEqual(saved.ruling.judgeOrder, { seed: 'fixed', ids: expected.ids });
+      assert.ok(prompts.RULING.includes('The list is shuffled. Its order carries no rank.'));
+      const positions = expected.ids.map((id) => prompts.RULING.indexOf(`[${id}]`));
+      assert.ok(positions.every((p) => p >= 0));
+      assert.deepEqual([...positions].sort((x, y) => x - y), positions, 'the board follows judgeOrder');
+      assert.deepEqual(result.findings.map((f) => f.id), ['breaker-1', 'breaker-2', 'breaker-3', 'edge-1', 'edge-2', 'edge-3'], 'findings keep seat order');
+    });
+
+    it('time cap: past the cap after FIND, the table stops before TABLE and never calls a TABLE seat', async () => {
+      const stagesSeen = [];
+      let clock = 0;
+      const runAgent = findOnly(stagesSeen);
+      const result = await runTable({
+        request: { startedAt: 0, stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker, edge],
+        judge,
+        runAgent: async (args) => {
+          const res = await runAgent(args);
+          if (args.stage === 'FIND') clock = 91 * 60000;
+          return res;
+        },
+        maxMinutes: 90,
+        now: () => clock,
+      });
+      assert.equal(result.stopped, 'time cap');
+      assert.equal(result.nextStage, 'TABLE');
+      assert.equal(result.gateVerdict, 'BLOCK');
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.maxMinutes, 90);
+      assert.equal(result.elapsedMinutes, 91);
+      assert.equal(result.ruling, null);
+      assert.equal(result.candidates.length, 6);
+      assert.ok(!stagesSeen.includes('TABLE'));
+      assert.ok(!stagesSeen.includes('RULING'));
+    });
+
+    it('time cap: measured from request.startedAt, so a resume past the cap stops before the stage it would run', async () => {
+      const stagesSeen = [];
+      const result = await runTable({
+        request: { startedAt: 1000, stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker],
+        judge,
+        runAgent: findOnly(stagesSeen),
+        loadCheckpoint: async (name) =>
+          name === 'find'
+            ? { findings: [{ id: 'breaker-1', seat: 'breaker', title: 't', severity: 'minor' }], notRead: [] }
+            : name === 'table'
+              ? { disputes: [], seams: [], fixRisks: [] }
+              : null,
+        maxMinutes: 30,
+        now: () => 1000 + 31 * 60000,
+      });
+      assert.equal(result.stopped, 'time cap');
+      assert.equal(result.nextStage, 'LASTCALL');
+      assert.deepEqual(stagesSeen, []);
+    });
+
+    it('time cap: a resume past the cap stops before FIND and runs no seat', async () => {
+      const stagesSeen = [];
+      const result = await runTable({
+        request: { startedAt: 0, stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker],
+        judge,
+        runAgent: findOnly(stagesSeen),
+        maxMinutes: 1,
+        now: () => 2 * 60000,
+      });
+      assert.equal(result.nextStage, 'FIND');
+      assert.deepEqual(result.candidates, []);
+      assert.deepEqual(stagesSeen, []);
+    });
+
+    it('time cap: past the cap after TABLE, the table stops before DISPUTE', async () => {
+      const stagesSeen = [];
+      let clock = 0;
+      const base = findOnly(stagesSeen);
+      const result = await runTable({
+        request: { startedAt: 0, stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker, edge],
+        judge,
+        runAgent: async (args) => {
+          if (args.stage === 'TABLE') {
+            stagesSeen.push('TABLE');
+            clock = 91 * 60000;
+            return { ok: true, value: { positions: [{ id: args.seat.key === 'edge' ? 'breaker-1' : 'edge-1', reason: 'r', position: 'dispute' }], missedBetweenLenses: [], fixRisks: [] } };
+          }
+          return base(args);
+        },
+        maxMinutes: 90,
+        now: () => clock,
+      });
+      assert.equal(result.nextStage, 'DISPUTE');
+      assert.ok(!stagesSeen.includes('DISPUTE'));
+    });
+
+    it('time cap: past the cap after LAST CALL, the table stops before RULING and never starts the sift', async () => {
+      const stagesSeen = [];
+      let clock = 0;
+      let siftStarted = false;
+      const base = findOnly(stagesSeen);
+      const result = await runTable({
+        request: { startedAt: 0, stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker],
+        judge,
+        runAgent: async (args) => {
+          const res = await base(args);
+          if (args.stage === 'TABLE') clock = 91 * 60000;
+          return res;
+        },
+        loadCheckpoint: async (name) => (name === 'lastcall' ? { lastCall: [] } : null),
+        sift: { start: async () => { siftStarted = true; return { status: 'ok', rows: [], readingOrder: [] }; }, abort: () => {} },
+        maxMinutes: 90,
+        now: () => clock,
+      });
+      assert.equal(result.stopped, 'time cap');
+      assert.equal(result.nextStage, 'RULING');
+      assert.ok(!stagesSeen.includes('RULING'));
+      assert.equal(siftStarted, false);
+    });
+
+    it('time cap: maxMinutes 0 never stops the table', async () => {
+      const stagesSeen = [];
+      const result = await runTable({
+        request: { startedAt: 0, stage: 'code', lane: { tools: ['read', 'glob', 'grep'] } },
+        seats: [breaker],
+        judge,
+        runAgent: findOnly(stagesSeen),
+        maxMinutes: 0,
+        now: () => 10 * 24 * 60 * 60000,
+      });
+      assert.equal(result.stopped, undefined);
+      assert.ok(stagesSeen.includes('RULING'));
     });
   });
 
